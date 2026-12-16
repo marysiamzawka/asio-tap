@@ -1,7 +1,7 @@
 # Design notes and test results
 
 ## Problem and constraint
-Games that output over ASIO talk straight to the audio interface driver, bypassing the Windows audio
+Apps that output over ASIO talk straight to the audio interface driver, bypassing the Windows audio
 stack, so Discord screen share and OBS application capture get nothing.
 
 **Hard constraint:** the stream that reaches the ASIO device must stay **byte-identical, with no added
@@ -16,20 +16,26 @@ buffering or latency**. The copy for Discord/OBS may lag (tens of ms is fine).
   then read the buffers before returning. At that point the samples are final. Read them, never write them.
 
 ## Hosts tested
-- **beatmania IIDX INFINITAS** (`bm2dx.exe`, x64): selects the ASIO driver by name in its own settings.
-  Observed stream: 2 outputs, 16-frame buffers (0.36 ms), 44.1 kHz, `ASIOSTInt32LSB`.
-- **OpenLR2** (`OpenLR2_x64.exe`, x64): audio through FMOD with `FMOD_OUTPUTTYPE_ASIO`. FMOD enumerates
-  `HKLM\SOFTWARE\ASIO` and the game stores the chosen driver as a **list index** (`<sound><driver>` in
-  `LR2files\Config\config.xml`).
+Two 64-bit ASIO apps:
+- **App A:** stream of 2 outputs, 16-frame buffers (0.36 ms), 44.1 kHz, `ASIOSTInt32LSB`. On its own it loads only
+  the ASIO driver registered under one hard-coded name. In our tests, a launch hook replaced the app's ASIO open and
+  opened ASIO Tap **by name**, so the app's own lookup didn't come into play.
+- **App B:** audio through FMOD with `FMOD_OUTPUTTYPE_ASIO`. FMOD enumerates `HKLM\SOFTWARE\ASIO`, and the app stores
+  the chosen driver as a **list index**.
+
+Apps that only load one hard-coded driver name can be pointed at ASIO Tap with a registry alias. Create
+`HKLM\SOFTWARE\ASIO\<that name>` with `CLSID` = ASIO Tap's CLSID (`{E0CEF960-4679-406D-B832-0334BDCB04C0}`) and
+`Description` = the same name, and keep `asio_tap.ini` `driver=` on the real driver's own name. ASIO Tap refuses to wrap
+itself, so naming the alias there fails. Not tested with ASIO Tap yet.
 
 ## Approaches considered
 | | How | Covers | Notes |
 |---|---|---|---|
 | **A (chosen)** | Standalone COM DLL registered as "ASIO Tap" that wraps a configured real driver | any ASIO host | No injection. Needs COM/registry registration. Uses a `__thiscall` vtable, so build with MSVC. |
-| B | DLL injected into the game, hooking `CoCreateInstance` and wrapping the driver it creates | per game | Needs an injection route per game. |
+| B | DLL injected into the app, hooking `CoCreateInstance` and wrapping the driver it creates | per app | Needs an injection route per app. |
 
 Ruled out:
-- Virtual ASIO mixers / routers: they put their own buffering between the game and the device.
+- Virtual ASIO mixers / routers: they put their own buffering between the app and the device.
 - Polling the driver buffers from another thread: racy, since there's no way to tell when a half is complete.
 
 ## Rules for the realtime part (the callback period can be 362 µs)
@@ -74,11 +80,11 @@ going through ASIO Tap:
 - No callbacks dropped. The tap's own work averages about 0.07 µs per callback; the max was 1.6 µs once the ring was
   pre-faulted (touching every page at setup, so the realtime thread never takes a first-touch page fault).
 
-In-game (7.3 min of IIDX INFINITAS, raw WAV capture): 1,203,881 callbacks, 0 dropped, tap avg 0.10 µs. The game audio
-was unaffected and the WAV captures sounded right. OpenLR2 also worked.
+In a real app (7.3 min of App A, raw WAV capture): 1,203,881 callbacks, 0 dropped, tap avg 0.10 µs. The app's audio
+was unaffected and the WAV captures sounded right. App B also worked.
 
 ## Step 3: live output to WASAPI
-The consumer thread, inside the game process, does the following:
+The consumer thread, inside the app's process, does the following:
 - Drains the ring and converts to float stereo (first two outputs).
 - Runs an `AdaptiveResampler`: a FIFO with 4-point Hermite interpolation and a PI controller on the backlog. It targets
   40 ms, skips ahead above 200 ms, and plays silence then re-primes on underrun.
@@ -89,28 +95,28 @@ The consumer thread, inside the game process, does the following:
 
 The realtime side is unchanged apart from an empty "control" timed window, used to tell OS preemption apart from tap cost.
 
-End-to-end test without a game (`tools/test_output.ps1`): asiohost through ASIO Tap, `proccap` recording that process
-via per-process loopback, then `tools/analyze_tone.py`, over 30 s:
+End-to-end test without a real app (`tools/test_output.ps1`): asiohost through ASIO Tap, `proccap` recording that
+process via per-process loopback, then `tools/analyze_tone.py`, over 30 s:
 - CLEAN on both channels: glitch residual 1e-5 of the amplitude, 0 glitch events, 0 silent gaps, level exactly as sent.
 - The backlog held at 40.2 ms (target 40), with 0 underruns and 0 skips. The two devices' clocks differed by about 25 ppm.
 - The control window (empty) showed outliers up to 20 µs. That's evidence the tap's rare >2 µs readings are preemption.
 
-**Real-world test (IIDX INFINITAS + Discord Go Live): works.** The remote viewer heard the game; local ASIO audio was
+**Real-world test (App A + Discord Go Live): works.** The remote viewer heard the app; local ASIO audio was
 unaffected. Session of 4.6 min:
 - 755,615 callbacks, 0 dropped.
 - Output: 274 s rendered, 0 underruns, 0 skips. The backlog locked at 40.0 ms, and the drift converged to about +33 ppm.
 - Timing outliers: the tap had 110 readings over 2 µs (about 1,500 per second of window time, max 156 µs). The empty
   control window had 17 (about 1,000 per second of window time, max 31 µs). The rates are the same order of magnitude,
-  so the outliers are dominated by preemption (interrupts/DPCs during the game) rather than the memcpy. The control's
-  small sample (17 events) can't resolve the remaining 1.5× difference.
+  so the outliers are dominated by preemption (interrupts/DPCs while the app runs) rather than the memcpy. The
+  control's small sample (17 events) can't resolve the remaining 1.5× difference.
 
 Latency of the capture path is about 40 ms backlog + 30 ms WASAPI buffer + engine and Discord. That doesn't matter for
 streaming.
 
 ## Gotchas
-- OpenLR2 stores the ASIO driver as a list index, and the list is alphabetical. Registering "ASIO Tap" usually puts it
-  first, shifting every other driver down by one, so re-check `<sound><driver>` after installing or uninstalling.
-- OpenLR2 exits without calling `disposeBuffers`, so its log has no final stats line. The WAV is still valid because its
+- Apps that store the ASIO driver as a list index (App B) see an alphabetical list. Registering "ASIO Tap" usually puts
+  it first, shifting every other driver down by one, so re-check the app's setting after installing or uninstalling.
+- App B exits without calling `disposeBuffers`, so its log has no final stats line. The WAV is still valid because its
   header is rewritten every 2 s.
 - The raw WAV capture grows about 350 KB/s (about 1.2 GB/hour) at 2 ch / 44.1 kHz. It's off by default (`wav=0`).
 

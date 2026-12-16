@@ -1,7 +1,8 @@
 @echo off
-rem Builds driver\bin\asio_tap.dll (x64) with the VS2017 Build Tools.
+rem Builds driver\bin\asio_tap.dll (x64) with the newest Visual Studio / Build Tools
+rem that has the C++ x64 tools (found via vswhere).
 setlocal
-call "C:\Program Files (x86)\Microsoft Visual Studio\2017\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+call "%~dp0..\tools\vsenv.bat" || exit /b 1
 cd /d "%~dp0"
 if not exist bin mkdir bin
 if not exist obj mkdir obj

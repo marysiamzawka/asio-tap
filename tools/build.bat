@@ -1,7 +1,8 @@
 @echo off
-rem Builds the step-1 test tools with the VS2017 Build Tools (x64).
+rem Builds the test tools (x64) with the newest Visual Studio / Build Tools
+rem that has the C++ x64 tools (found via vswhere).
 setlocal
-call "C:\Program Files (x86)\Microsoft Visual Studio\2017\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+call "%~dp0vsenv.bat" || exit /b 1
 cd /d "%~dp0"
 if not exist bin mkdir bin
 if not exist obj mkdir obj

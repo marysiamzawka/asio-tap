@@ -1,7 +1,7 @@
 // WASAPI shared-mode stereo float output to a render endpoint chosen by name substring.
 // Lives on the capture consumer thread (which must have COM initialized). Because that
-// thread runs inside the game process, Windows per-process loopback (Discord stream
-// audio, OBS Application Audio Capture) attributes this stream to the game.
+// thread runs inside the app's process, Windows per-process loopback (Discord stream
+// audio, OBS Application Audio Capture) attributes this stream to the app.
 #pragma once
 
 #define WIN32_LEAN_AND_MEAN

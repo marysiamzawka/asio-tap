@@ -1,6 +1,6 @@
 // tonegen - plays a sine tone through WASAPI shared mode to a chosen render endpoint,
 // from a process that owns a real top-level window (so Discord/OBS window pickers can
-// target it). Stand-in for "the game process with ASIO Tap rendering inside it".
+// target it). Stand-in for "the app process with ASIO Tap rendering inside it".
 //
 // usage:
 //   tonegen --list

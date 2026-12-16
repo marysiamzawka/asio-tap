@@ -1,4 +1,4 @@
-# Step 3 end-to-end test without a game:
+# Step 3 end-to-end test without a real app:
 #   asiohost (sine via ASIO Tap -> Focusrite) and, inside the same process, ASIO Tap's live
 #   WASAPI output -> proccap records that process with per-process loopback (what Discord
 #   uses) -> analyze_tone.py checks the recording for glitches.

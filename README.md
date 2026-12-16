@@ -1,25 +1,24 @@
 # ASIO Tap
 
-Stream the audio of ASIO games to Discord or OBS without touching what you hear.
+Stream the audio of ASIO apps to Discord or OBS without touching what you hear.
 
-Rhythm games such as beatmania IIDX INFINITAS and OpenLR2 can output audio over ASIO, talking
-straight to the audio interface's driver for the lowest possible latency. The catch: that
-audio bypasses the Windows audio stack, so Discord screen share and OBS application capture
-get nothing. The usual workarounds are a loopback cable into line-in (which also picks up
+Some apps output audio over ASIO, talking straight to the audio interface's driver for the
+lowest possible latency. The catch: that audio bypasses the Windows audio stack, so Discord
+screen share and OBS application capture get nothing. The usual workarounds are a loopback cable into line-in (which also picks up
 voice chat), a second PC, or the interface's own loopback feature (if it has one).
 
-ASIO Tap is a small pass-through ASIO driver that sits between the game and your real driver.
+ASIO Tap is a small pass-through ASIO driver that sits between the app and your real driver.
 The audio going to your device is never modified and gets no extra buffering. A read-only copy
-is played into Windows from inside the game's process, so Discord and OBS treat it as the
-game's own audio.
+is played into Windows from inside the app's process, so Discord and OBS treat it as the
+app's own audio.
 
 ## How it works
 
 ```
-game ──ASIO──▶ ASIO Tap ──ASIO──▶ real driver ──▶ your interface   (unchanged, no added latency)
+app ───ASIO──▶ ASIO Tap ──ASIO──▶ real driver ──▶ your interface   (unchanged, no added latency)
                   │
                   └─ copy of each finished buffer ─▶ lock-free ring
-                                                      │  (normal-priority thread, inside the game process)
+                                                      │  (normal-priority thread, inside the app's process)
                                                       ▼
                                    drift-correcting resampler ─▶ WASAPI ─▶ a spare output device
                                                                               │
@@ -28,7 +27,7 @@ game ──ASIO──▶ ASIO Tap ──ASIO──▶ real driver ──▶ your
 
 - **Pass-through:** every ASIO call is forwarded to the real driver unchanged.
 - **The tap:** ASIO Tap gives the real driver its own buffer-switch callbacks. Each one runs the
-  game's callback first, then copies the just-finished output half into a preallocated ring buffer.
+  app's callback first, then copies the just-finished output half into a preallocated ring buffer.
   That's one `memcpy` per channel plus one atomic store: no locks, allocation, logging or system calls
   on the realtime thread. If the ring is full, the copy is dropped; the device path never waits.
   Measured cost is about 0.1 µs per callback, against a 363 µs buffer period at 16 frames / 44.1 kHz.
@@ -37,14 +36,14 @@ game ──ASIO──▶ ASIO Tap ──ASIO──▶ real driver ──▶ your
   queued, correcting for clock drift between the ASIO interface and that device.
 - **Why Discord picks it up:** Discord stream audio and OBS's Application Audio Capture use Windows
   per-process loopback capture. That captures a process's audio on *any* output device, including one
-  nobody listens to. The stream comes from inside the game process, so it's attributed to the game.
+  nobody listens to. The stream comes from inside the app's process, so it's attributed to the app.
 
 ## Requirements
 
 - Windows 10 version 2004 (build 19041) or later, for per-process loopback capture
-- A 64-bit ASIO game (32-bit hosts are not supported yet)
+- A 64-bit ASIO app (32-bit hosts are not supported yet)
 - A spare output device that nobody listens to, e.g. an unused USB audio device or a virtual cable
-  such as VB-Cable
+  such as VB-Cable (see [About the output device](#about-the-output-device))
 - To build: Visual Studio 2017 Build Tools or newer (C++), Windows SDK 10.0.19041 or newer
 
 ## Build
@@ -54,7 +53,13 @@ driver\build.bat     :: -> driver\bin\asio_tap.dll
 tools\build.bat      :: -> tools\bin\{tonegen,proccap,asiohost}.exe (optional, for testing)
 ```
 
-`build.bat` uses the VS2017 Build Tools `vcvars64.bat` path; edit it if your Visual Studio is elsewhere.
+Both scripts use `vswhere` to find the newest Visual Studio / Build Tools install that has the C++ x64
+tools (see `tools\vsenv.bat`).
+
+CI: `.github/workflows/build.yml` builds both on every push and pull request (and on demand) and uploads
+two artifacts: **asio-tap-x64** (`README.md`, `driver\register.ps1`, `driver\bin\asio_tap.dll`,
+`driver\bin\asio_tap.ini`, in the same layout as the repo, so `register.ps1` works straight from the
+unzipped artifact) and **asio-tap-tools-x64** (the test tools and scripts).
 
 ## Install
 
@@ -68,20 +73,26 @@ tools\build.bat      :: -> tools\bin\{tonegen,proccap,asiohost}.exe (optional, f
    ```
    This adds an ASIO driver named **ASIO Tap** (`HKLM\SOFTWARE\ASIO\ASIO Tap` plus its COM class
    entry) pointing at `driver\bin\asio_tap.dll`. Nothing else is changed.
-4. In the game, select **ASIO Tap** as the ASIO driver.
+4. In the app, select **ASIO Tap** as the ASIO driver.
 
 To uninstall: `driver\register.ps1 -Unregister`.
 
-### Per-game notes
+Tips:
 
-- **beatmania IIDX INFINITAS:** select ASIO Tap in the game's ASIO settings.
-- **OpenLR2:** picks the ASIO driver by **list position** (`LR2files\Config\config.xml`, `<sound><driver>`),
-  not by name. Registering ASIO Tap can shift the positions of your other drivers, so re-check this
-  setting after installing or uninstalling.
+- **Apps that remember the driver by list position** rather than by name: registering ASIO Tap
+  can shift the positions of your other drivers. Re-check the app's setting after installing or
+  uninstalling.
+- **Apps that only accept a specific driver name:** create a key with that name under
+  `HKLM\SOFTWARE\ASIO`, with string values `CLSID` = ASIO Tap's CLSID
+  `{E0CEF960-4679-406D-B832-0334BDCB04C0}` and `Description` = the same name. Back up or rename any
+  existing key with that name first. Keep `driver=` in `asio_tap.ini` set to your real driver's own
+  name, not the alias: ASIO Tap refuses to wrap itself.
+- ASIO Tap passes your real device's sample format and rate through unchanged. If an app needs a
+  particular format, your real device has to support it.
 
 ## Configuration
 
-`driver\bin\asio_tap.ini`. Changes apply the next time a game opens the driver.
+`driver\bin\asio_tap.ini`. Changes apply the next time an app opens the driver.
 
 | Section | Key | Default | Meaning |
 |---|---|---|---|
@@ -94,17 +105,33 @@ To uninstall: `driver\register.ps1 -Unregister`.
 | | `target_ms` | `40` | Latency the drift correction aims for on the streamed copy |
 | | `max_ms` | `200` | Backlog above which the stream skips ahead |
 
-Keep the game **unmuted at full volume in the Windows volume mixer** for the spare device:
+Keep the app **unmuted at full volume in the Windows volume mixer** for the spare device:
 per-process loopback captures *after* the mixer, so muting there silences the stream too.
-ASIO Tap resets this whenever the game opens the driver.
+ASIO Tap resets this whenever the app opens the driver.
 
 ## Streaming
 
-- **Discord:** Go Live on the game window. Viewers hear the game; you don't hear anything extra.
-- **OBS:** add an *Application Audio Capture* source for the game. Not tested yet, but it uses the same mechanism.
+- **Discord:** Go Live on the app window. Viewers hear the app; you don't hear anything extra.
+- **OBS:** add an *Application Audio Capture* source for the app. Not tested yet, but it uses the same mechanism.
 
 Viewers get the audio about 70–100 ms late (resampler queue, WASAPI buffer, Discord). That's normal for
 streaming; the video is usually further behind.
+
+## About the output device
+
+Discord stream audio and OBS's Application Audio Capture only pick up audio that the app's process
+plays through the Windows audio engine, so ASIO Tap's copy has to go to *some* active Windows
+output device. It doesn't have to be physical hardware, but nobody should be listening to it:
+
+- **A virtual audio cable** (e.g. VB-Cable) works and is the cleanest option if you have no spare output.
+- **Any output you don't use** also works, e.g. a spare USB audio device or monitor audio over HDMI/DisplayPort.
+- **Not a device you listen to:** you'd hear the copy about 70 ms after the ASIO audio, as an echo.
+- **Not muted in the volume mixer:** the capture happens after the app's mixer volume, so muting
+  it (or setting it to 0) silences the capture too.
+- *Untested:* muting the output device itself (in Windows sound settings, rather than the app's
+  mixer entry) may leave the capture working. That would let you use a device with speakers attached.
+- *Possible future option:* an OBS-only setup could skip the output device entirely with an OBS plugin
+  that reads ASIO Tap's copy directly. Discord can't do without one.
 
 ## Logs
 
@@ -131,14 +158,14 @@ Tested with a Focusrite USB interface (16-frame buffers, 44.1 kHz):
 
 - Bit-identical null test through the tap; no dropped callbacks
 - Glitch-free live output with drift correction
-- Working in **IIDX INFINITAS** with Discord Go Live, and in **OpenLR2**
+- Working in two 64-bit ASIO apps, including streaming with Discord Go Live
 
 Known limitations / TODO:
 
 - x64 only (no 32-bit build yet)
 - Only the first two output channels are streamed
-- If a game changes sample rate after creating its buffers, the streamed copy and the WAV assume the old rate.
-  Games typically recreate their buffers anyway.
+- If an app changes sample rate after creating its buffers, the streamed copy and the WAV assume the old rate.
+  Apps typically recreate their buffers anyway.
 - Not tested yet: OBS
 
 ## Repository layout

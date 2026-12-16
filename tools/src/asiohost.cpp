@@ -1,4 +1,4 @@
-// asiohost - a minimal ASIO host for testing ASIO Tap without a game.
+// asiohost - a minimal ASIO host for testing ASIO Tap without a real app.
 // Loads a registered ASIO driver by name, plays a sine on the first two outputs for N
 // seconds, and writes a reference WAV of exactly what it put into the driver buffers
 // (converted with the same code the tap uses), so the tap's capture can be null-tested.
@@ -140,7 +140,7 @@ int wmain(int argc, wchar_t **argv) {
     double seconds = 5.0;
     double want_rate = 0.0; // 0 = keep the driver's current rate
     long want_buffer = 0;   // 0 = driver's preferred size
-    int cycles = 0;         // extra setSampleRate + stop rounds before createBuffers (IIDX does several)
+    int cycles = 0;         // extra setSampleRate + stop rounds before createBuffers (some apps do several)
     for (int i = 1; i < argc; i++) {
         std::wstring a = argv[i];
         auto next = [&]() -> const wchar_t * { return (i + 1 < argc) ? argv[++i] : L""; };

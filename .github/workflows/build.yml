@@ -1,0 +1,45 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build driver
+        shell: cmd
+        run: driver\build.bat
+
+      - name: Build test tools
+        shell: cmd
+        run: tools\build.bat
+
+      # layout matches the repo, so driver\register.ps1 finds driver\bin\asio_tap.dll
+      - name: Upload driver
+        uses: actions/upload-artifact@v7
+        with:
+          name: asio-tap-x64
+          path: |
+            README.md
+            driver/register.ps1
+            driver/bin/asio_tap.dll
+            driver/bin/asio_tap.ini
+          if-no-files-found: error
+
+      - name: Upload test tools
+        uses: actions/upload-artifact@v7
+        with:
+          name: asio-tap-tools-x64
+          path: |
+            tools/bin/*.exe
+            tools/*.ps1
+            tools/*.py
+          if-no-files-found: error
