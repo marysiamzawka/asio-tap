@@ -1,0 +1,10 @@
+# build output (driver\bin also holds the live asio_tap.ini and captures)
+bin/
+obj/
+
+# test output, captures, logs
+/tools/results/
+captures/
+*.wav
+*.log
+__pycache__/

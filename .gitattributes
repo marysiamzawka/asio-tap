@@ -1,0 +1,4 @@
+* text=auto
+# Windows scripts keep CRLF so cmd/PowerShell are happy whatever the checkout settings
+*.bat text eol=crlf
+*.ps1 text eol=crlf
