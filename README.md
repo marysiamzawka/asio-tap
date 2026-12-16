@@ -60,6 +60,9 @@ CI: `.github/workflows/build.yml` builds both on every push and pull request (an
 two artifacts: **asio-tap-x64** (`README.md`, `driver\register.ps1`, `driver\bin\asio_tap.dll`,
 `driver\bin\asio_tap.ini`, in the same layout as the repo, so `register.ps1` works straight from the
 unzipped artifact) and **asio-tap-tools-x64** (the test tools and scripts).
+For pushes to `main` and manual runs, it also publishes a GitHub release tagged with the UTC date
+(`YYYY.MM.DD`, then `YYYY.MM.DD.2`, `.3`, ... for more releases that day), with both artifacts attached
+as zips.
 
 ## Install
 

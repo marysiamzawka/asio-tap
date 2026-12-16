@@ -43,3 +43,49 @@ jobs:
             tools/*.ps1
             tools/*.py
           if-no-files-found: error
+
+  # publishes a GitHub release tagged with the UTC date (YYYY.MM.DD, then YYYY.MM.DD.2, .3, ...
+  # for further releases on the same day) for every push to main and every manual run on main
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - name: Download driver
+        uses: actions/download-artifact@v8
+        with:
+          name: asio-tap-x64
+          path: dist/asio-tap-x64
+
+      - name: Download test tools
+        uses: actions/download-artifact@v8
+        with:
+          name: asio-tap-tools-x64
+          path: dist/asio-tap-tools-x64
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base="$(date -u +%Y.%m.%d)"
+          tag="$base"
+          n=1
+          while gh release view "$tag" >/dev/null 2>&1; do
+            n=$((n + 1))
+            if [ "$n" -gt 99 ]; then echo "too many releases for $base" >&2; exit 1; fi
+            tag="$base.$n"
+          done
+          (cd dist/asio-tap-x64 && zip -qr "../../asio-tap-x64-$tag.zip" .)
+          (cd dist/asio-tap-tools-x64 && zip -qr "../../asio-tap-tools-x64-$tag.zip" .)
+          gh release create "$tag" "asio-tap-x64-$tag.zip" "asio-tap-tools-x64-$tag.zip" \
+            --target "$GITHUB_SHA" \
+            --title "ASIO Tap $tag" \
+            --generate-notes
+          echo "released $tag" >> "$GITHUB_STEP_SUMMARY"
