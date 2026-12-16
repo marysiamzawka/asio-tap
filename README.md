@@ -12,6 +12,10 @@ The audio going to your device is never modified and gets no extra buffering. A 
 is played into Windows from inside the app's process, so Discord and OBS treat it as the
 app's own audio.
 
+## This app was entirely vibe-coded
+
+I did not write a single line of code - this was created entirely by iterating with Claude. However I did hardware tests on my machine to confirm that this actually works.
+
 ## How it works
 
 ```
